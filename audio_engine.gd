@@ -705,6 +705,30 @@ static func purge_cache(prefix: String, dir := "user://") -> int:
 			freed += size
 	return freed
 
+## ffmpeg_render writes to "<name>.<thread id>.<ext>" and renames it in when done, so a file of
+## that shape is a render a crash or a kill left half-written. Finished renders are "<name>.<ext>".
+static func is_partial_render(file: String) -> bool:
+	var parts := file.split(".")
+	return parts.size() == 3 and parts[1].is_valid_int()
+
+## Deletes the half-written renders in `dir`; returns the bytes reclaimed. Finished renders stay:
+## they are the cache.
+static func purge_partial_renders(dir: String) -> int:
+	var freed := 0
+	for f in DirAccess.get_files_at(dir):
+		if not is_partial_render(f):
+			continue
+		var path := ProjectSettings.globalize_path(dir.path_join(f))
+		var size := FileAccess.get_size(path) if FileAccess.file_exists(path) else 0
+		if DirAccess.remove_absolute(path) == OK:
+			freed += size
+	return freed
+
+static func partial_render_test() -> bool:
+	return is_partial_render("abc123.4567.flac") and is_partial_render("full_abc.12.ogv") \
+		and not is_partial_render("abc123.flac") and not is_partial_render("rev_abc.flac") \
+		and not is_partial_render("a.b.flac") and not is_partial_render("noext")
+
 # --- Video TEST (TBS) ---------------------------------------------------------
 ## Off by default, and while it is off an .mp4 does not exist to this program: the scan skips
 ## it (player.gd _is_track), decode() refuses it whatever list it came from, and nothing
@@ -716,7 +740,7 @@ static func purge_cache(prefix: String, dir := "user://") -> int:
 ##              beat tracker, sync and recorder all get it. Nothing is resampled and nothing
 ##              is re-encoded lossy: 24-bit holds the decoded AAC to within a step
 ##              (test_video_test.gd measures it against ffmpeg's own float decode).
-##   PICTURE -- a VIDEO_W-wide, VIDEO_FPS Theora proxy, because VideoStreamPlayer decodes
+##   PICTURE -- a VIDEO_W-wide Theora proxy at the source's own frame rate, because VideoStreamPlayer decodes
 ##              nothing else. Small on purpose: the terminal look throws the detail away
 ##              (video_test.gdshader), and a proxy this size renders fast.
 ## ponytail: AAC decodes to float, and overs above 0 dBFS in a hot master clip at the 24-bit
@@ -727,7 +751,6 @@ signal video_ready(path: String, ogv: String)
 
 const VIDEO_DIR := "user://video_test"
 const VIDEO_W := 160
-const VIDEO_FPS := 15
 
 var video_test := false
 var video_dir := VIDEO_DIR   # tests point this away from a real cache
@@ -749,8 +772,9 @@ func request_video(path: String) -> void:
 		if _shutdown:
 			return
 		var ogv := ffmpeg_render(path, "ogv", ["-map", "0:v:0", "-an",
-			"-vf", "scale=%d:-2:flags=area,fps=%d" % [VIDEO_W, VIDEO_FPS],
-			"-c:v", "libtheora", "-q:v", "5", "-g", str(VIDEO_FPS)], dir, "", is_shut_down)
+			"-vf", "scale=%d:-2:flags=area" % VIDEO_W,
+			# "full_": the cache key ignores these args, so this keeps old 15 fps renders from being reused
+			"-c:v", "libtheora", "-q:v", "5", "-g", "30"], dir, "full_", is_shut_down)
 		if not ogv.is_empty():
 			call_deferred("emit_signal", "video_ready", path, ogv))
 

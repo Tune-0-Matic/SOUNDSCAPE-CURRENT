@@ -89,9 +89,28 @@ static func fps_lerp_test() -> bool:
 	# all four must land within a hair of each other, and of the old 60 FPS behaviour
 	return absf(a - b) < 0.001 and absf(a - c) < 0.001 and absf(a - d) < 0.001 and a > 0.99
 
-func _attack() -> float: return lerpf(0.22, 0.95, clampf(speed, 0.0, 1.0))
-func _release() -> float: return lerpf(0.04, 0.40, clampf(speed, 0.0, 1.0))
-func _peak_fall() -> float: return lerpf(0.15, 1.30, clampf(speed, 0.0, 1.0))
+## SPEED, rescaled: every step above the old lowest read as too fast, so the old lowest is now
+## the middle of the slider (the default), the top is the old middle, and the bottom is half
+## the old lowest. `lo`..`hi` are the old slider's ends.
+func _spd(lo: float, hi: float) -> float:
+	var s := clampf(speed, 0.0, 1.0)
+	if s < 0.5:
+		return lerpf(lo * 0.5, lo, s * 2.0)
+	return lerpf(lo, (lo + hi) * 0.5, (s - 0.5) * 2.0)
+
+## Self-check for _spd: bottom = half the old lowest, middle = old lowest, top = old middle.
+func speed_scale_test() -> bool:
+	var keep := speed
+	var got: Array[float] = []
+	for v in [0.0, 0.5, 1.0]:
+		speed = v
+		got.append(_spd(0.4, 2.0))
+	speed = keep
+	return is_equal_approx(got[0], 0.2) and is_equal_approx(got[1], 0.4) and is_equal_approx(got[2], 1.2)
+
+func _attack() -> float: return _spd(0.22, 0.95)
+func _release() -> float: return _spd(0.04, 0.40)
+func _peak_fall() -> float: return _spd(0.15, 1.30)
 
 var _v := PackedFloat32Array()
 var _peak := PackedFloat32Array()
@@ -393,6 +412,7 @@ func _process(delta: float) -> void:
 	var vp := get_viewport() as SubViewport
 	if vp and vp.render_target_update_mode == SubViewport.UPDATE_DISABLED:
 		return
+	_fit_detail(vp)
 	var n := AudioDirector.BAND_COUNT
 	if color_index >= PRESETS.size() or color_index == SKIN_INDEX:
 		# ~16 s per full cycle at the middle SPEED setting: a slow drift, not a strobe.
@@ -400,7 +420,7 @@ func _process(delta: float) -> void:
 		# precision as it climbs (after an hour it is past 200, and the gap between
 		# representable values is coarse enough that the wrap lands unevenly), which is
 		# what made a long-running gradient visibly jump at the seam.
-		_hue = fposmod(_hue + delta * 0.062 * lerpf(0.5, 2.0, speed), 1.0)
+		_hue = fposmod(_hue + delta * 0.062 * _spd(0.5, 2.0), 1.0)
 	# Only ticks while a gradient is actually the active selection -- a preset or the
 	# rainbow is not something the rotator should silently steer away from.
 	if rotate_gradients and gradient_index() >= 0 and gradients.size() > 1:
@@ -475,9 +495,9 @@ func _process(delta: float) -> void:
 		_step_fire(steps)
 	elif mode == Mode.TUNNEL:
 		# flight speed rides the bass; SPEED scales the whole thing
-		_tun_phase += delta * (0.35 + bass * 2.4) * lerpf(0.5, 2.2, speed)
+		_tun_phase += delta * (0.35 + bass * 2.4) * _spd(0.5, 2.2)
 	elif mode == Mode.CRUISE or mode == Mode.MUSTANG:
-		_road_phase += delta * (2.0 + bass * 9.0) * lerpf(0.5, 2.0, speed)
+		_road_phase += delta * (2.0 + bass * 9.0) * _spd(0.5, 2.0)
 	_sync_field_material()
 	queue_redraw()
 
@@ -786,7 +806,7 @@ func _step_fire(steps: int) -> void:
 		var band: int = clampi(int(float(x) / float(FIRE_W) * float(n)), 0, n - 1)
 		_fire[(FIRE_H - 1) * FIRE_W + x] = clampf(_v[band] * 1.1, 0.0, 1.0)
 	# cooling is per STEP now, not per frame, so the flame rises at one speed at any FPS
-	var cool: float = 1.0 - clampf(lerpf(0.5, 2.2, speed) / REF_FPS, 0.0, 0.10)
+	var cool: float = 1.0 - clampf(_spd(0.5, 2.2) / REF_FPS, 0.0, 0.10)
 	for _s in steps:
 		for y in range(FIRE_H - 1):
 			for x in FIRE_W:
@@ -807,13 +827,17 @@ func _draw_fire() -> void:
 	draw_texture_rect(_fire_tex, Rect2(0, 0, size.x, size.y), false)
 
 ## Four-way mirrored fan: the spectrum swept through a quarter turn and reflected into
-## the other three quadrants.
+## the other three quadrants. Built on the short side, then stretched along the long one so
+## the fan fills the whole feed rather than sitting as a circle in the middle of it.
 func _draw_kaleido() -> void:
 	var n := AudioDirector.BAND_COUNT
 	var c := color()
 	var cx := size.x * 0.5
 	var cy := size.y * 0.5
 	var span := minf(size.x, size.y)
+	var sx := size.x / span
+	var sy := size.y / span
+	var st := maxf(sx, sy)   # one dot per pixel along the stretched axis, so the rays stay solid
 	var r0 := span * 0.08
 	var r1 := _outer(span, 0.5)
 	for i in n:
@@ -822,14 +846,31 @@ func _draw_kaleido() -> void:
 		var pk: float = r0 + _peak[i] * (r1 - r0)
 		for q in 4:
 			# reflect rather than rotate, so adjacent quadrants meet as mirror images
-			var dx: float = cos(a) * (1.0 if q == 0 or q == 3 else -1.0)
-			var dy: float = sin(a) * (1.0 if q < 2 else -1.0)
-			var steps := int(len - r0)
+			var dx: float = cos(a) * (1.0 if q == 0 or q == 3 else -1.0) * sx
+			var dy: float = sin(a) * (1.0 if q < 2 else -1.0) * sy
+			var steps := int((len - r0) * st)
 			for k in steps:
-				var rr := r0 + float(k)
+				var rr := r0 + float(k) / st
 				draw_rect(Rect2(int(cx + dx * rr), int(cy + dy * rr), 2, 2),
 					Color(c, 0.25 + float(k) / maxf(float(steps), 1.0) * 0.7))
 			draw_rect(Rect2(int(cx + dx * pk), int(cy + dy * pk), 2, 2), Color(c, 0.95))
+
+## The feed renders at 1/4 resolution for its chunky look, which a full-size feed can afford.
+## A small one cannot: the cars and the kaleido are fine line work and collapse into blocks
+## once only ~100 rows are left. Those three modes drop the shrink as the feed gets shorter so
+## they always keep about DETAIL_ROWS rows; every other mode keeps the stock factor.
+const DETAIL_ROWS := 270.0   # 1080 / 4: what a full-height feed already gets
+const STOCK_SHRINK := 4
+
+func _fit_detail(vp: SubViewport) -> void:
+	var box := vp.get_parent() as SubViewportContainer if vp else null
+	if not box:
+		return
+	var want := STOCK_SHRINK
+	if mode == Mode.CRUISE or mode == Mode.MUSTANG or mode == Mode.KALEIDO:
+		want = clampi(int(box.size.y / DETAIL_ROWS), 1, STOCK_SHRINK)
+	if box.stretch_shrink != want:
+		box.stretch_shrink = want
 
 
 ## Perspective spectrum landscape: every frame pushes the current spectrum onto a ring

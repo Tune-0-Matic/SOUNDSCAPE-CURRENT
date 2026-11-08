@@ -13,7 +13,7 @@ extends SceneTree
 ##   6. VideoTest.follow on a real player: hidden until the sound plays, keeps pace with no
 ##      re-seek, lands on a seek, holds on pause, steps aside for another stream and for STOP,
 ##      refuses a stale render; the palette and kick it is handed reach the shader, and a
-##      frame with no palette keeps the last one; the colour mode reaches the shader both ways
+##      frame with no palette keeps the last one; the colour mode and ASCII reach the shader both ways
 ##   7. purge_video_cache empties the render dir, and a missing dir is not an error
 ##   8. VideoTest.kick maps a band magnitude onto the visualizer's dB scale: floor -> 0, 0 dB -> 1
 ## Everything lives in user://video_test_suite and is removed.
@@ -200,6 +200,10 @@ func _initialize() -> void:
 	painted = painted and int(mat.get_shader_parameter("color_mode")) == VideoTest.ColorMode.ORIGINAL
 	pic.color_mode = VideoTest.ColorMode.PALETTE
 	painted = painted and int(mat.get_shader_parameter("color_mode")) == VideoTest.ColorMode.PALETTE
+	pic.ascii = true
+	painted = painted and bool(mat.get_shader_parameter("ascii"))
+	pic.ascii = false
+	painted = painted and not bool(mat.get_shader_parameter("ascii"))
 	clock.stop()
 	await _follow_for(pic, clock, 0.05)
 	var stop_hidden := not pic.visible

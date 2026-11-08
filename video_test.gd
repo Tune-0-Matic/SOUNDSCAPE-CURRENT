@@ -25,6 +25,13 @@ var color_mode := ColorMode.PALETTE:
 		if material:
 			(material as ShaderMaterial).set_shader_parameter("color_mode", value)
 
+## TBS VIDEO ASCII: draw the picture as text characters, in either colour mode.
+var ascii := false:
+	set(value):
+		ascii = value
+		if material:
+			(material as ShaderMaterial).set_shader_parameter("ascii", value)
+
 var track := ""              # the MP4 this picture belongs to
 var _sound: AudioStream      # the decoded sound it follows -- see follow()
 var _video := VideoStreamPlayer.new()
@@ -42,6 +49,7 @@ func _ready() -> void:
 	mat.shader = preload("res://video_test.gdshader")
 	mat.set_shader_parameter("ramp", _ramp)
 	mat.set_shader_parameter("color_mode", color_mode)
+	mat.set_shader_parameter("ascii", ascii)
 	material = mat
 	_video.visible = false                     # it decodes; this node draws
 	add_child(_video)

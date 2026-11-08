@@ -187,8 +187,12 @@ var _video_test := false      # TBS "Video TEST": .mp4 joins the library and pla
 var _video_test_btn: Button
 var _video_color: VideoTest.ColorMode = VideoTest.ColorMode.PALETTE   # TBS VIDEO COLOR
 var _video_color_btn: Button
+var _video_ascii := false     # TBS VIDEO ASCII: the picture drawn as text characters
+var _video_ascii_btn: Button
 var _listening_mode := 0      # TBS LISTENING MODE: AudioEngine.ListeningMode, AUDIOPHILE by default
 var _listening_btn: Button
+var _clean_names := false   # FILE NAME ONLY: track rows drop their folder
+var _names_btn: Button
 var _autopsy: Label           # TBS DSP AUTOPSY / SIGNAL FLOW readout
 var _autopsy_at := 0.0        # session time it is next due, like _stats_at
 var _picture: VideoTest       # the MP4 picture over the visualizer (video_test.gd)
@@ -238,12 +242,16 @@ var _drag_moved := false
 var _audition_gen := 0
 var _max_fps := FPS_DEFAULT
 var _layout := 0       # 0 auto, 1 force landscape, 2 force portrait
+var _style := 0        # index into STYLES: where the visualizer and the chrome sit
+var _style_frac := 0.35   # feed share of the height a drag leaves in the stacked styles (CUSTOM)
+var _style_grip: HSeparator   # the drag bar between a stacked feed and the tabs
 var _portrait := false
 var _last_vp := Vector2.ZERO
 var _last_screen := -1
 ## Geometry to hand back when leaving fullscreen. Session-only on purpose: a saved
 ## window rect that no longer fits the current monitor arrangement is worse than none.
 var _windowed_rect := Rect2i()
+var _last_full := false   # fullscreen as of the last poll, i.e. before a monitor move dropped it
 var _feed := 0
 var _feed_prev := 0
 ## Where the user parked the divider, as a FRACTION of the workspace (0..1), not as a
@@ -304,6 +312,7 @@ func _ready() -> void:
 	assert(FxRack.rack_test())
 	assert(Recorder.recorder_test())    # the take's option tables match ffmpeg          # rack boots blank, params clamp, MODULATE is exact
 	assert(_viz.fps_lerp_test())        # visualizer speed is the same at any FPS
+	assert(_viz.speed_scale_test())     # SPEED slider: middle is the old lowest
 	assert(wheel_test())                # wheel steps: fine, coarse, and the accelerator
 	assert(clock_test())                # 12-hour wrap: midnight and noon are both 12
 	assert(count_test())                # TRACKS readout: both branches, partial marker
@@ -451,6 +460,8 @@ func _ready() -> void:
 		_cursor_hotspot = Vector2(clampf(hs.x, 0.0, 1.0), clampf(hs.y, 0.0, 1.0))
 		_intro_on = _cfg_bool(cfg, "visual", "intro_video", true)
 		_layout = clampi(int(_cfg_num(cfg, "visual", "layout", 0.0)), 0, 2)
+		_style = clampi(int(_cfg_num(cfg, "visual", "style", 0.0)), 0, STYLES.size() - 1)
+		_style_frac = clampf(_cfg_num(cfg, "visual", "style_frac", 0.35), 0.1, 0.85)
 		_director.track_tempo = _cfg_bool(cfg, "audio", "track_tempo", false)
 		var fps_cfg := int(_cfg_num(cfg, "visual", "max_fps", FPS_DEFAULT))
 		_max_fps = FPS_UNCAPPED if fps_cfg == FPS_UNCAPPED else clampi(fps_cfg, FPS_MIN, FPS_MAX)
@@ -465,8 +476,10 @@ func _ready() -> void:
 		_now_mode = clampi(int(_cfg_num(cfg, "visual", "now_mode", 1.0)), 0, NOW_MODES.size() - 1)
 		_video_test = _cfg_bool(cfg, "visual", "video_test", false)
 		_video_color = clampi(int(_cfg_num(cfg, "visual", "video_color", 1.0)), 0, 1) as VideoTest.ColorMode
+		_video_ascii = _cfg_bool(cfg, "visual", "video_ascii", false)
 		_listening_mode = clampi(int(_cfg_num(cfg, "visual", "listening_mode", 0.0)), 0,
 			AudioEngine.LISTENING_MODE_NAMES.size() - 1)
+		_clean_names = _cfg_bool(cfg, "visual", "clean_names", false)
 		_playbar_on = _cfg_bool(cfg, "visual", "playbar", true)
 		# [display] rather than [visual] with the rest of the screen settings, as asked. Nothing
 		# else lives in that section yet; ConfigFile does not mind, and a missing section reads
@@ -565,6 +578,7 @@ func _ready() -> void:
 	_setup_tear_off()
 	_setup_menus()
 	_setup_tab_arrows()
+	_setup_tab_groups()
 	_setup_tab_fade()
 	_setup_focus_policy()
 	_label_clipped_controls.call_deferred()   # after the first layout has given everything a width
@@ -678,6 +692,7 @@ func _ready() -> void:
 	_setup_visual()
 	_picture = VideoTest.new()
 	_picture.color_mode = _video_color
+	_picture.ascii = _video_ascii
 	%VizStack.add_sibling(_picture)   # the same screen cell: sized with the visualizer, docked or windowed
 	_engine.video_ready.connect(_picture.open)
 	_director.attach(_decks.audio)
@@ -713,6 +728,9 @@ func _ready() -> void:
 	_engine.load_index()   # before the first scan: known tracks cost a stat, not an ffprobe
 	var reclaimed := AudioEngine.purge_cache("pcm_")
 	AudioEngine.purge_cache("rev_")   # reverse renders last one session: REV re-renders on demand
+	# half-written APE/TAK and Video TEST renders a crash left behind; the finished ones are the cache
+	AudioEngine.purge_partial_renders(AudioEngine.LOSSLESS_DIR)
+	AudioEngine.purge_partial_renders(AudioEngine.VIDEO_DIR)
 	# the raw PCM the old overview builder kept, ~9.6 MB a track. Nothing reads it now: what is
 	# cached is the folded overview itself, and the decode it comes from cleans up after itself.
 	reclaimed += AudioEngine.purge_cache("wave_", AudioEngine.WAVE_DIR)
@@ -903,7 +921,8 @@ func _fill(crate: int) -> void:
 	# MOVE UP/DOWN in the track menu rearranges, and there would be nothing to see it
 	# rearrange if this still iterated the sorted library regardless. Folder grouping is a
 	# library concept and does not apply to a playlist's deliberate order.
-	var grouped: bool = SORTS[_library.sorts[crate]] == "FOLDER" and playlist.is_empty()
+	# file names only: the folder headers go with the folders
+	var grouped: bool = SORTS[_library.sorts[crate]] == "FOLDER" and playlist.is_empty() and not _clean_names
 	# .assign(), NOT a direct assignment: ConfigFile hands back an UNTYPED Array, and
 	# GDScript refuses untyped -> Array[String] outright ("Trying to assign an array of
 	# type Array"). A playlist built this session is already typed and worked; one
@@ -943,9 +962,9 @@ func _fill(crate: int) -> void:
 			list.add_item("  " + e["file"])
 		elif not playlist.is_empty():
 			pl_num += 1
-			list.add_item("%2d. %s" % [pl_num, e["row"]])
+			list.add_item("%2d. %s" % [pl_num, e["file"] if _clean_names else e["row"]])
 		else:
-			list.add_item(e["row"])
+			list.add_item(e["file"] if _clean_names else e["row"])
 		# FIRST row wins. A playlist may legitimately list the same track twice, and the
 		# later row used to overwrite this mapping -- after which selecting the playing
 		# track jumped to the wrong copy and the highlight followed a row the transport
@@ -1094,20 +1113,27 @@ func _add_folder(dir: String, apply := true) -> bool:
 	return true
 
 ## Folders dropped anywhere on the window join the library in ONE save and ONE rescan,
-## however many arrive together. Loose files are ignored rather than guessed at: adding a
-## dropped track's whole parent folder is not what dropping one track means.
+## however many arrive together. A loose audio file plays on the driven deck instead: adding
+## a dropped track's whole parent folder is not what dropping one track means.
 func _on_files_dropped(files: PackedStringArray) -> void:
 	var dirs := 0
 	var added := 0
+	var played := ""
 	for f in files:
 		if not DirAccess.dir_exists_absolute(f):
+			if played.is_empty() and LibraryModel.is_track(f, _video_test):
+				played = f   # first audio file wins; one deck plays one track
 			continue
 		dirs += 1
 		if _add_folder(f, false):
 			added += 1
+	if not played.is_empty():
+		_open_deck(_engine.deck, played)
+		_note = "  //  PLAYING DROPPED FILE ON %s: %s" % [AudioEngine.DECK_NAMES[_engine.deck], played.get_file()]
+		_clear_note_later()
 	if added == 0:
-		if dirs == 0:
-			_note = "  //  DROP A MUSIC FOLDER TO ADD IT -- LOOSE FILES ARE IGNORED"
+		if dirs == 0 and played.is_empty():
+			_note = "  //  DROP A MUSIC FOLDER TO ADD IT, OR AN AUDIO FILE TO PLAY IT"
 			_clear_note_later()
 		return   # a folder that was already covered left its own note
 	_save()
@@ -1393,6 +1419,8 @@ func _build_cfg() -> ConfigFile:
 	cfg.set_value("visual", "intro_video", _intro_on)
 	cfg.set_value("visual", "max_fps", _max_fps)
 	cfg.set_value("visual", "layout", _layout)
+	cfg.set_value("visual", "style", _style)
+	cfg.set_value("visual", "style_frac", _style_frac)
 	cfg.set_value("visual", "skin", _skin)
 	cfg.set_value("audio", "mono", _mono)
 	cfg.set_value("visual", "crt", _crt_on)
@@ -1405,7 +1433,9 @@ func _build_cfg() -> ConfigFile:
 	cfg.set_value("audio", "output_device", _output_device)
 	cfg.set_value("visual", "video_test", _video_test)
 	cfg.set_value("visual", "listening_mode", _listening_mode)
+	cfg.set_value("visual", "clean_names", _clean_names)
 	cfg.set_value("visual", "video_color", int(_video_color))
+	cfg.set_value("visual", "video_ascii", _video_ascii)
 	cfg.set_value("visual", "playbar", _playbar_on)
 	cfg.set_value("display", "playbar_waveform", _show_playbar_wave)
 	cfg.set_value("visual", "visual_windowed", _visual_windowed)
@@ -1558,7 +1588,7 @@ func _notification(what: int) -> void:
 		_drag_tab = -1
 		var data: Variant = get_viewport().gui_get_drag_data()
 		if data is Dictionary and data.get("type") == "tab" and data.has("from_path"):
-			for dock: TabContainer in [_tabs, %DeckADock]:
+			for dock: TabContainer in _docks():
 				if get_node_or_null(data["from_path"]) == dock.get_tab_bar():
 					_drag_dock = dock
 					_drag_tab = int(data.get("tab_index", -1))
@@ -1570,13 +1600,14 @@ func _notification(what: int) -> void:
 		if idx < 0 or not is_instance_valid(from) or get_viewport().gui_is_drag_successful():
 			return
 		var over: TabContainer = null
-		for dock: TabContainer in [_tabs, %DeckADock]:
+		for dock: TabContainer in _docks():
 			if dock.is_visible_in_tree() and dock.get_global_rect().has_point(dock.get_global_mouse_position()):
 				over = dock
 		if over == null:
 			_tear_off_tab(from, idx)
 		elif over != from:
 			_move_tab(from.get_tab_control(idx), over)
+		_prune_tab_groups()
 	# Application focus, not the main window's: clicking into a torn-off FX or settings
 	# window is still using the program, and throttling there would make its faders stutter.
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT:
@@ -2159,7 +2190,8 @@ func _process(delta: float) -> void:
 		_last_screen = scr
 	elif scr != _last_screen:
 		_last_screen = scr
-		_refit_window_to_screen()
+		_follow_to_screen(scr, _last_full)
+	_last_full = _window_is_fullscreen()
 	_flash = maxf(_flash - delta, 0.0)
 	_clamp_playbar()
 	_now_update()
@@ -2535,38 +2567,37 @@ static func clock_test() -> bool:
 		and probe.call(23) == "11:00:00 PM"
 
 
-## Repairs the window after it is moved to another display.
-##
-## Measured on this three-monitor desk, every screen reserves 72 px for the taskbar:
-## 1920x1080 usable 1008, 1080x1920 usable 1848, 1646x1029 usable 957. The program boots
-## FULLSCREEN (window/size/mode=3), which covers the taskbar, so at rest nothing is
-## hidden. Shift+Win+Arrow moves it while leaving that mode in place, and the taskbar
-## then draws on top of the bottom 72 px -- exactly the status bar plus half the
-## transport deck, gone with nothing to say so.
-##
-## The repair is borderless + MAXIMIZED, and both halves were measured:
-##   - WINDOWED is unreachable from a fullscreen state in this build. Setting it reports
-##     EXCLUSIVE_FS back and window_set_size is refused outright.
-##   - Re-asserting FULLSCREEN on the new screen changes nothing; still 72 px under.
-##   - MAXIMIZED lands inside the usable rect on all three screens, portrait included.
-##   - BORDERLESS keeps the chromeless look the fullscreen boot has, so the repair is
-##     invisible apart from the taskbar no longer covering the transport.
+## Win+Shift+Arrow drops a fullscreen window to WINDOWED and carries it to the next monitor at
+## its old size, cut to whatever fits -- measured: 1920x1080 fullscreen landed as a 1125x1080
+## window on the 1125x1800 portrait screen. So a window that WAS fullscreen goes fullscreen
+## again on the new screen, and one that was windowed is fitted inside it. The rect F11 returns
+## to is reset to two thirds of the new screen, since the old one belongs to the old monitor.
+func _follow_to_screen(scr: int, was_full: bool) -> void:
+	var usable := DisplayServer.screen_get_usable_rect(scr)
+	var win := usable.size * 2 / 3
+	_windowed_rect = Rect2i(_on_screen(usable, win), win)
+	if was_full:
+		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	else:
+		_refit_window_to_screen()
+	_relayout_for_window()
+
+## A window that overhangs its screen's usable area (a taskbar, an edge) is shrunk to fit and
+## pulled inside, still an ordinary window. The old repair went borderless MAXIMIZED instead,
+## which looked like fullscreen while not being it, so F11 appeared to do nothing afterwards.
 func _refit_window_to_screen() -> void:
-	var usable := DisplayServer.screen_get_usable_rect(
-		DisplayServer.window_get_current_screen())
+	if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_WINDOWED:
+		return
+	var usable := DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
 	var pos := DisplayServer.window_get_position()
 	var size := DisplayServer.window_get_size()
-	# Both axes. Only the vertical was checked before, which covered the taskbar case
-	# this exists for but missed the other half: a window moved to a NARROWER display
-	# overhangs the right edge without being any taller than the screen.
-	var inside_y: bool = pos.y >= usable.position.y \
-		and pos.y + size.y <= usable.position.y + usable.size.y
-	var inside_x: bool = pos.x >= usable.position.x \
-		and pos.x + size.x <= usable.position.x + usable.size.x
-	if inside_x and inside_y:
+	if usable.encloses(Rect2i(pos, size)):
 		return   # already sitting inside the usable area; leave it alone
-	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, true)
-	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED)
+	# the frame's title bar sits above the client rect, so leave it room to stay grabbable
+	size = size.min(usable.size - Vector2i(16, 48))
+	DisplayServer.window_set_size(size)
+	DisplayServer.window_set_position(_on_screen(usable, size) + Vector2i(0, 16))
 
 
 # --- performance readout ---------------------------------------------------
@@ -2836,6 +2867,15 @@ func _setup_visual() -> void:
 	grad_btn.pressed.connect(_open_gradient_window)
 	_hover_note(grad_btn, func() -> String:
 		return "BUILD VISUALIZER GRADIENTS  //  COPY AND PASTE THEM AS HEX LISTS")
+	var style_btn := _add_setting_row("LAYOUT STYLE", "StyleRow", grad_btn.get_parent(), visual_home)
+	style_btn.text = STYLES[_style].name
+	style_btn.pressed.connect(func() -> void:
+		_style = (_style + 1) % STYLES.size()
+		style_btn.text = STYLES[_style].name
+		_apply_style()
+		_save())
+	_hover_note(style_btn, func() -> String: return STYLES[_style].note)
+	_apply_style()
 
 	# One colour, picked outright, over every palette: the swatch row is a set of choices somebody
 	# else made, and this is the one that is yours. Godot's own picker rather than a hex field --
@@ -4456,6 +4496,12 @@ func _make_fader(parent: Control, tag: String, cap: ImageTexture, value: float) 
 	# and a theme icon needs a real texture either way
 	f.add_theme_icon_override("grabber", cap)
 	f.add_theme_icon_override("grabber_highlight", cap)
+	# double-click zeroes the lane; value_changed then carries it to the EQ like a drag would
+	f.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.double_click and e.button_index == MOUSE_BUTTON_LEFT:
+			_fader_base = _eq.lane_db.duplicate()   # ADAPT spreads from now, not from the last drag
+			f.value = 0.0
+			f.accept_event())
 	lane.add_child(f)
 	var l := Label.new()
 	l.text = tag
@@ -4645,11 +4691,11 @@ func _wheel_through(from: Node) -> void:
 const SETTING_GROUPS := {
 	"AUDIO": ["FadeRow", "FadeTimeRow", "PlayDelayRow", "BoostRow", "BeatRow", "MonoRow",
 		"ListeningModeRow"],
-	"LIBRARY": ["ShowMsRow"],
+	"LIBRARY": ["ShowMsRow", "TrackNamesRow"],
 	"DISPLAY": ["FeedSizeRow", "FpsRow", "LayoutRow", "ClockRow", "FontRow", "FontsRow",
 		"CursorRow", "CrtRow", "PlayBarRow", "PlayBarShapeRow", "VisualWinRow", "DualDeckRow",
 		"FadeSpeedRow", "BgThrottleRow", "NowPlayingRow", "DualBarsRow", "MeterRow"],
-	"VIDEO": ["IntroRow", "VideoTestRow", "VideoColorRow"],
+	"VIDEO": ["IntroRow", "VideoTestRow", "VideoAsciiRow", "VideoColorRow"],
 	"INPUT": ["SkipSecsRow", "MidiSetupRow"],
 	"ADVANCED": ["MessageLogRow", "CheatRow", "AutopsyPanel"],
 }
@@ -4684,7 +4730,7 @@ static func settings_test() -> bool:
 	probe.name = "ListeningModeRow"
 	var hay := setting_haystack(probe)
 	probe.free()
-	return setting_group("PlayBarShapeRow") == "DISPLAY" 		and setting_group("PlayBarRow") == "DISPLAY" 		and setting_group("FadeRow") == "AUDIO" 		and setting_group("Bind_play") == "INPUT" 		and setting_group("SkipSecsRow") == "INPUT" 		and setting_group("VideoColorRow") == "VIDEO" 		and setting_group("SomethingAddedLater") == "ADVANCED" 		and hay.contains("listening mode") and hay.contains("casual") and hay.contains("listeningmoderow")
+	return setting_group("PlayBarShapeRow") == "DISPLAY" 		and setting_group("PlayBarRow") == "DISPLAY" 		and setting_group("FadeRow") == "AUDIO" 		and setting_group("Bind_play") == "INPUT" 		and setting_group("SkipSecsRow") == "INPUT" 		and setting_group("VideoColorRow") == "VIDEO" and setting_group("VideoAsciiRow") == "VIDEO" 		and setting_group("SomethingAddedLater") == "ADVANCED" 		and hay.contains("listening mode") and hay.contains("casual") and hay.contains("listeningmoderow")
 
 ## Forty-two rows in one flat column, in the order they happened to be built: FADE, FADE TIME,
 ## PLAY DELAY, FEED SIZE, MAX FPS, BEAT, BOOST, LAYOUT, CLOCK, FONT... with ten keybinds in the
@@ -4885,6 +4931,17 @@ func _add_settings_rows() -> void:
 		return "AUDIOPHILE: BIT-EXACT, NOTHING ADDED  //  CASUAL: +2.2 DB UNDER 120 HZ, -0.8 DB AT 3 KHZ, -1.5 DB OVER 16 KHZ, PHASE-LINEAR, 6 MS LATE")
 	after = _listening_btn.get_parent()
 
+	_names_btn = _add_setting_row("TRACK ROWS", "TrackNamesRow", after)
+	_names_btn.pressed.connect(func() -> void:
+		_clean_names = not _clean_names
+		_refresh_names_btn()
+		_refill()
+		_save())
+	_refresh_names_btn()
+	_hover_note(_names_btn, func() -> String:
+		return "FOLDER/FILE: HOW ROWS HAVE ALWAYS READ  //  FILE NAME: JUST THE FILE, NO FOLDER")
+	after = _names_btn.get_parent()
+
 	# DSP AUTOPSY: a column of its own rather than a caption + control row, refreshed at 4 Hz
 	# from _process while it can be seen
 	var autopsy := VBoxContainer.new()
@@ -4985,6 +5042,17 @@ func _add_settings_rows() -> void:
 	_hover_note(_video_test_btn, func() -> String:
 		return "OFF: MP4 FILES ARE INVISIBLE  //  ON: THEY JOIN THE LIBRARY, FULL AUDIO + LOW-FI PICTURE")
 	after = _video_test_btn.get_parent()
+
+	_video_ascii_btn = _add_setting_row("VIDEO ASCII", "VideoAsciiRow", after)
+	_video_ascii_btn.pressed.connect(func() -> void:
+		_video_ascii = not _video_ascii
+		_picture.ascii = _video_ascii
+		_video_ascii_btn.text = "[*] ON" if _video_ascii else "[ ] OFF"
+		_save())
+	_video_ascii_btn.text = "[*] ON" if _video_ascii else "[ ] OFF"
+	_hover_note(_video_ascii_btn, func() -> String:
+		return "ON: THE VIDEO PICTURE IS DRAWN AS TEXT CHARACTERS, IN THE VIDEO COLOR MODE BELOW")
+	after = _video_ascii_btn.get_parent()
 
 	_video_color_btn = _add_setting_row("VIDEO COLOR", "VideoColorRow", after)
 	_video_color_btn.pressed.connect(func() -> void:
@@ -5090,6 +5158,10 @@ func _refresh_video_test_btn() -> void:
 func _refresh_listening_btn() -> void:
 	if is_instance_valid(_listening_btn):
 		_listening_btn.text = "[ %s ]" % AudioEngine.LISTENING_MODE_NAMES[_listening_mode]
+
+func _refresh_names_btn() -> void:
+	if is_instance_valid(_names_btn):
+		_names_btn.text = "[ %s ]" % ("FILE NAME" if _clean_names else "FOLDER/FILE")
 
 func _refresh_video_color_btn() -> void:
 	if is_instance_valid(_video_color_btn):
@@ -5672,9 +5744,11 @@ func _reattach_tab(panel: Control) -> void:
 		return
 	_torn.erase(panel)
 	# back to the dock it came out of -- unless that is deck A's, folded away since
-	var dock: TabContainer = rec.get("home", _tabs)
-	if dock != _tabs and not _dual_deck:
-		dock = _tabs
+	var home_v: Variant = rec.get("home", _tabs)
+	# the local group it came from closes once empty, so its reference may be freed by now
+	var dock: TabContainer = home_v if is_instance_valid(home_v) and _docks().has(home_v) else _tabs
+	if dock == %DeckADock and not _dual_deck:
+		dock = _tabs   # deck A's wing folded away since
 	panel.reparent(dock, false)
 	# straight to its canonical slot first, then the full re-sort so the tabs that never
 	# left keep their order too -- move_child alone puts this one right and nothing else
@@ -5690,6 +5764,87 @@ func _reattach_tab(panel: Control) -> void:
 	var win: Window = rec["window"]
 	if is_instance_valid(win):
 		win.queue_free()
+
+# --- local tab groups ------------------------------------------------------------------
+## RMB on any tab: SEPARATE LOCALLY moves it into a new TabContainer beside the main one, so
+## several pages show at once; SEPARATE OUT is the drag-out tear-off as a menu item; DOCK BACK
+## returns a grouped tab to the main bar. Groups take tab drags like the two built-in docks,
+## and one that empties closes itself.
+## shortcut: groups are not saved, every page boots in the main bar; persist the page names per
+## group in the cfg if they should survive a restart.
+var _groups: Array[TabContainer] = []
+var _group_row: HSplitContainer   # the main bar and every group, a drag line between each pair
+var _tab_menu: PopupMenu
+var _tab_menu_page: Control     # the page the menu was opened on
+
+func _docks() -> Array:
+	return [_tabs, %DeckADock] + _groups
+
+func _setup_tab_groups() -> void:
+	_group_row = HSplitContainer.new()   # several children: one divider per neighbouring pair
+	_group_row.name = "TabGroups"
+	_group_row.add_theme_constant_override("separation", 4)
+	_tabs.get_parent().add_child(_group_row)
+	_tabs.reparent(_group_row, false)
+	_restore_unique_names(_tabs)
+	_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tab_menu = PopupMenu.new()
+	_tab_menu.name = "TabMenu"
+	add_child(_tab_menu)
+	_tab_menu.id_pressed.connect(_on_tab_menu)
+	for dock: TabContainer in [_tabs, %DeckADock]:
+		_hook_tab_menu(dock)
+
+func _hook_tab_menu(dock: TabContainer) -> void:
+	var bar := dock.get_tab_bar()
+	bar.gui_input.connect(func(e: InputEvent) -> void:
+		if not (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT):
+			return
+		var i := bar.get_tab_idx_at_point(e.position)
+		if i < 0:
+			return
+		_tab_menu_page = dock.get_tab_control(i)
+		_tab_menu.clear()
+		_tab_menu.add_item("SEPARATE LOCALLY", 0)
+		_tab_menu.add_item("SEPARATE OUT", 1)
+		# a lone tab moving to a group of its own would change nothing
+		_tab_menu.set_item_disabled(0, dock.get_tab_count() < 2)
+		if _groups.has(dock):
+			_tab_menu.add_item("DOCK BACK", 2)
+		_tab_menu.popup(Rect2i(DisplayServer.mouse_get_position(), Vector2i.ZERO))
+		bar.accept_event())
+
+func _on_tab_menu(id: int) -> void:
+	var page := _tab_menu_page
+	if not is_instance_valid(page) or not page.get_parent() is TabContainer:
+		return
+	var dock := page.get_parent() as TabContainer
+	match id:
+		0:
+			var g := TabContainer.new()
+			g.name = "TabGroup%d" % _groups.size()
+			g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			g.clip_contents = true
+			g.drag_to_rearrange_enabled = true
+			_group_row.add_child(g)
+			var src := _tabs.get_tab_bar()
+			for icon in ["increment", "increment_highlight", "decrement", "decrement_highlight"]:
+				g.get_tab_bar().add_theme_icon_override(icon, src.get_theme_icon(icon))
+			g.tab_changed.connect(func(i: int) -> void: _scan_in(g.get_tab_control(i)))
+			_groups.append(g)
+			_hook_tab_menu(g)
+			_move_tab(page, g)
+		1:
+			_tear_off_tab(dock, dock.get_tab_idx_from_control(page))
+		2:
+			_move_tab(page, _tabs)
+	_prune_tab_groups()
+
+func _prune_tab_groups() -> void:
+	for g in _groups.duplicate():
+		if g.get_tab_count() == 0:
+			_groups.erase(g)
+			g.queue_free()
 
 ## Re-registers %UniqueName on a moved subtree.
 ##
@@ -5990,6 +6145,7 @@ func _apply_feed(mode: int) -> void:
 	%Viz.set_process(not gone)
 	%VizB.set_process(not gone)
 	%DeckAPanel.visible = _dual_deck and not full
+	_size_style_feed(mode)
 
 ## Puts the divider where a stretch ratio used to put it.
 ##
@@ -6001,7 +6157,7 @@ func _apply_feed(mode: int) -> void:
 ## laid-out size to measure, and re-run on every resize so a preset mode keeps its
 ## proportion when the window changes.
 func _split_to_fraction(frac: float) -> void:
-	if frac <= 0.0 or frac >= 1.0:
+	if frac <= 0.0 or frac >= 1.0 or %LeftColumn.get_parent() != %Workspace:
 		return
 	_split_gen += 1
 	var gen := _split_gen
@@ -6099,6 +6255,7 @@ func _toggle_visual_window(on: bool) -> void:
 			_restore_unique_names(%LeftColumn)
 			_visual_win.queue_free()
 		_visual_win = null
+		_apply_style()   # the home index above is the Workspace slot; a style may want it elsewhere
 
 func _refresh_visual_win_btn() -> void:
 	if is_instance_valid(_visual_win_btn):
@@ -6300,6 +6457,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	# of the code buffer -- but a field that holds focus while hidden eats nothing, and then
 	# every letter of a search would drive a shortcut. One line beats reasoning about which
 	# fields can be in that state.
+	# F11 is never a typing key, so it works even while a search field holds focus (unicode 0
+	# keeps a fullscreen key rebound onto a letter out of this)
+	if k.unicode == 0 and _action_for_key(k.keycode) == "fullscreen":
+		_toggle_window_fullscreen()
+		get_viewport().set_input_as_handled()
+		return
 	if get_viewport().gui_get_focus_owner() is LineEdit:
 		return
 	# CTRL+Z / CTRL+SHIFT+Z / CTRL+Y, ahead of the remappable table because they are not in it:
@@ -6308,6 +6471,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	# and lose it to the cheat buffer.
 	if k.ctrl_pressed and (k.keycode == KEY_Z or k.keycode == KEY_Y):
 		_cue_undo_step(k.keycode == KEY_Y or k.shift_pressed)
+		get_viewport().set_input_as_handled()
+		return
+	# SHIFT+LEFT / SHIFT+RIGHT load the selected row onto deck A / B. Fixed like the undo keys
+	# above, and ahead of the table so the bare arrows' SEEK binding does not also fire.
+	if k.shift_pressed and not k.ctrl_pressed and (k.keycode == KEY_LEFT or k.keycode == KEY_RIGHT):
+		_load_selected(0 if k.keycode == KEY_LEFT else 1)
 		get_viewport().set_input_as_handled()
 		return
 	# Fed BEFORE the shortcuts below and deliberately NOT consuming the event, so a letter
@@ -6468,27 +6637,24 @@ func _enter_window_fullscreen() -> void:
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	_relayout_for_window()
 
-## Leaving is the awkward direction, and the fallback is not defensive padding.
-##
-## Measured on this build: setting WINDOWED directly from the boot fullscreen state does
-## nothing -- window_get_mode reports EXCLUSIVE_FULLSCREEN straight back and
-## window_set_size is refused outright. Going through MAXIMIZED first is what actually
-## releases it. If even that does not take, the window is left borderless MAXIMIZED,
-## which fills the monitor minus the taskbar and looks identical to the fullscreen boot;
-## that is a far better outcome than a window stuck fullscreen with no way out.
+## Leaving goes straight to WINDOWED. Godot restores the size the window had before
+## fullscreen, and a window that covers the whole monitor is reported as EXCLUSIVE_FS -- so
+## the old MAXIMIZED-first step (which records a screen-sized rect) is what kept F11 stuck.
+## project.godot's window size override keeps the boot rect smaller than the screen for the
+## same reason. Borderless maximised stays as the fallback if a release still does not take.
 func _leave_window_fullscreen() -> void:
 	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
-	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED)
-	await get_tree().process_frame
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 	await get_tree().process_frame
 	if _window_is_fullscreen():
-		# the release did not take; borderless maximised is the honest second best
 		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, true)
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED)
-	elif _windowed_rect.size.x > 0:
-		DisplayServer.window_set_size(_windowed_rect.size)
-		DisplayServer.window_set_position(_windowed_rect.position)
+	else:
+		var scr := DisplayServer.screen_get_size(DisplayServer.window_get_current_screen())
+		# a remembered rect that fills the screen would bounce straight back to fullscreen
+		if _windowed_rect.size.x > 0 and _windowed_rect.size.x < scr.x and _windowed_rect.size.y < scr.y:
+			DisplayServer.window_set_size(_windowed_rect.size)
+			DisplayServer.window_set_position(_windowed_rect.position)
 		await get_tree().process_frame
 		_refit_window_to_screen()   # in case the remembered rect no longer fits
 	_relayout_for_window()
@@ -6792,6 +6958,93 @@ const FEED_RATIO_V := [0.82, 0.54, 0.30, 0.0, 0.0, 0.0]
 ## window commits to one layout instead of flickering between the two on tiny resizes.
 const PORTRAIT_BELOW := 1.1
 const LAYOUT_NAMES := ["AUTO-DETECT", "FORCE LANDSCAPE", "FORCE PORTRAIT"]
+
+# --- layout styles ------------------------------------------------------------------------
+## Each style is the main column's order, top to bottom: F the visualizer feed, H the title
+## bar, T the ticker, P the library tabs + transport, S the status bar. No F means the feed
+## stays beside the tabs in %Workspace, on the side `side` names (0 left, 1 right).
+## Everything is a reorder or a reparent of nodes the scene already has, so every
+## %UniqueName and every other feature (dual deck, tear-off, fullscreen) keeps working.
+const STYLES := [
+	{"name": "CLASSIC", "order": "HTPS", "side": 0,
+		"note": "THE ORIGINAL: VISUALIZER LEFT, TABS RIGHT"},
+	{"name": "MIRROR", "order": "HTPS", "side": 1,
+		"note": "TABS LEFT, VISUALIZER RIGHT"},
+	{"name": "SKYLINE", "order": "FHTPS", "side": 0,
+		"note": "VISUALIZER ACROSS THE TOP OF EVERYTHING"},
+	{"name": "FLOOR", "order": "HTPSF", "side": 0,
+		"note": "VISUALIZER ACROSS THE BOTTOM OF EVERYTHING"},
+	{"name": "COCKPIT", "order": "FPTHS", "side": 0,
+		"note": "VISUALIZER ON TOP, TITLE AND TICKER DOWN WITH THE STATUS BAR"},
+	{"name": "BILLBOARD", "order": "HFTPS", "side": 0,
+		"note": "TITLE, THEN THE VISUALIZER, THEN THE TICKER UNDER IT LIKE A CAPTION"},
+]
+
+func _apply_style() -> void:
+	var st: Dictionary = STYLES[_style]
+	var main: Control = %StatusBar.get_parent()   # the main column has no unique name
+	var out: bool = "F" in st.order
+	if not is_instance_valid(_visual_win):   # torn into its own window: leave it there
+		var home: Control = main if out else %Workspace
+		if %LeftColumn.get_parent() != home:
+			%LeftColumn.reparent(home, false)
+			_restore_unique_names(%LeftColumn)
+		if not out:
+			%Workspace.move_child(%LeftColumn, st.side)
+	# deck A's wing swaps ends with the feed, so dual deck still mirrors as B | FEED | A
+	%Body.move_child(%DeckAPanel, %Body.get_child_count() - 1 if st.side == 1 else 0)
+	if not _style_grip:
+		_make_style_grip(main)
+	var order: String = st.order
+	if out:
+		order = order.replace("F", "FG" if order.find("F") < order.find("P") else "GF")
+	var nodes := {"F": %LeftColumn, "H": %TopHeaderBar, "T": %TickerBar,
+		"P": _playbar_split, "S": %StatusBar, "G": _style_grip}
+	for key in order:
+		var n: Control = nodes[key]
+		if n.get_parent() == main:
+			main.move_child(n, -1)   # appending in order leaves the column in order
+	_apply_feed(_feed)
+
+## A feed in the main column is sized by stretch ratio against the tabs + transport: the
+## FEED SIZE presets use the stacked (portrait) proportions, and a drag on the grip is CUSTOM.
+func _size_style_feed(mode: int) -> void:
+	if not is_instance_valid(_playbar_split):
+		return
+	var out: bool = %LeftColumn.get_parent() == _playbar_split.get_parent()
+	# fullscreen hides everything inside it, but beside an out-of-column feed it would still claim height
+	_playbar_split.visible = not (out and mode == Feed.FULLSCREEN)
+	if _style_grip:
+		_style_grip.visible = out and mode != Feed.FULLSCREEN and mode != Feed.GONE
+	if not out:
+		return
+	# CUSTOM here is _style_frac, not the side-by-side _split_frac a CLASSIC drag leaves
+	var r: float = _style_frac / (1.0 - _style_frac) if mode == Feed.CUSTOM 		else float(FEED_RATIO_V[mode])
+	%LeftColumn.size_flags_stretch_ratio = maxf(r, 0.05)
+
+## A themed line with a resize cursor. Dragging it sets the feed's share of the height the
+## feed and the tabs split between them, the same pool the stretch ratio divides.
+func _make_style_grip(main: Control) -> void:
+	_style_grip = HSeparator.new()
+	_style_grip.name = "StyleGrip"
+	_style_grip.custom_minimum_size.y = 8
+	_style_grip.mouse_filter = Control.MOUSE_FILTER_STOP
+	_style_grip.mouse_default_cursor_shape = Control.CURSOR_VSIZE
+	_style_grip.visible = false
+	main.add_child(_style_grip)
+	_style_grip.gui_input.connect(func(e: InputEvent) -> void:
+		if not (e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT):
+			return
+		var pool: float = %LeftColumn.size.y + _playbar_split.size.y
+		if pool <= 1.0:
+			return
+		# grip below the feed: down grows it; grip above the feed: up grows it
+		var below: bool = _style_grip.get_index() > %LeftColumn.get_index()
+		var h: float = %LeftColumn.size.y + (e.relative.y if below else -e.relative.y)
+		_style_frac = clampf(h / pool, 0.1, 0.85)
+		_feed = Feed.CUSTOM
+		_size_style_feed(_feed)
+		_save_soon())
 
 func _setup_layout() -> void:
 	for i in LAYOUT_NAMES.size():
