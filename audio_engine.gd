@@ -805,7 +805,7 @@ static func dither_filter(bits: int, rate := 0) -> String:
 ## probe answers false, so nothing is dithered on a guess.
 static func decodes_to_float(path: String) -> bool:
 	var out := []
-	OS.execute("ffprobe", ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_fmt",
+	OS.execute(tool_path("ffprobe"), ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_fmt",
 		"-of", "csv=p=0", path], out, true)
 	var fmt := str(out[0]).strip_edges() if not out.is_empty() else ""
 	return fmt.begins_with("flt") or fmt.begins_with("dbl")
@@ -1482,13 +1482,20 @@ func shutdown() -> void:
 static var _pids := {}
 static var _pid_lock := Mutex.new()
 
+## Where to find a helper program (ffmpeg, ffprobe). The Windows release ships them in
+## <exe dir>/ffmpeg/ (export_release.py), so whoever downloads it installs nothing. Anything else (the editor, the test suite) falls back to
+## the bare name and so to PATH, which is how this always worked on the development machine.
+static func tool_path(program: String) -> String:
+	var bundled := OS.get_executable_path().get_base_dir().path_join("ffmpeg").path_join(program + ".exe")
+	return bundled if FileAccess.file_exists(bundled) else program
+
 ## Runs `program` to completion on the CALLING thread -- a worker, or the main thread where a
 ## caller already accepted blocking -- and returns its exit code, or -1 when it would not start or
 ## was killed. `cancelled` is read under the lock kill_processes() takes, right after the pid is
 ## registered: a spawn racing a shutdown is either in the registry when the kill sweep reads it,
 ## or sees its flag already up and ends itself. Either way it does not outlive the shutdown.
 static func run_process(program: String, args: Array, cancelled := Callable()) -> int:
-	var pid := OS.create_process(program, PackedStringArray(args))
+	var pid := OS.create_process(tool_path(program), PackedStringArray(args))
 	if pid <= 0:
 		return -1
 	_pid_lock.lock()

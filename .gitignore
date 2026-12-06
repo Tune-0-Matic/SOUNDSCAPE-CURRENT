@@ -29,3 +29,7 @@ extension/**/*.obj
 bin/*
 !bin/libsoundscape_dsp.*.dll
 !bin/libsoundscape_dsp.*.so
+
+# Release-only third-party binaries (ffmpeg/ffprobe, ~270 MB) that export_release.py bundles
+# into the Windows zip. Fetched, never committed: see its docstring for the source.
+build/
