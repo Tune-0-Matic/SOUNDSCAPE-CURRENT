@@ -178,3 +178,29 @@ Trigger (from the Actual Result): double-clicking a track in the 20,000-track li
 
 **Retest:** not documented
 
+## BUG-007: The bundled ffmpeg has no soxr, so the playbar waveform overview can't be built
+
+**Test Case:** none (found by test_wav_native.gd step 8, not by a manual test case)
+
+**Environment:** App: SOUNDSCAPE V1.6 BETA, commit 8e7df6c. ffmpeg 7.0.2-essentials_build-www.gyan.dev: the build export_release.py bundles (build/ffmpeg/windows/ffmpeg.exe) and the same build on PATH. Windows 10 IoT Enterprise LTSC 10.0.19044.
+
+**Steps to Reproduce:**
+
+1. With the bundled ffmpeg: build/ffmpeg/windows/ffmpeg.exe -hide_banner -buildconf (no libsoxr is listed).
+2. build/ffmpeg/windows/ffmpeg.exe -v error -nostdin -f lavfi -i anullsrc=r=48000:cl=stereo -t 0.01 -af aresample=resampler=soxr -f null -
+3. godot --headless --path . --script res://test_wav_native.gd (committed test at 8e7df6c), step 8.
+4. In the release build: play a track with the playbar waveform overview on.
+
+**Expected Result:** Step 2 exits 0. Step 3, step 8: the overview is built (2048 buckets, left peaks +/-0.50, right +/-0.30). Step 4: the track's waveform is drawn under the playbar.
+
+**Actual Result:** Step 1: no libsoxr in the build configuration. Step 2: "Requested resampling engine is unavailable", non-zero exit (127 here). Step 3: "8. overview 0 buckets x 4 ... false", RESULT FAIL. Step 4: not checked.
+
+**Severity:** Minor (proposed): a display-only feature is missing; playback is unaffected
+
+**Evidence:** to be confirmed in the release build by Gavin
+
+**Root Cause:** AudioEngine.read_waveform (audio_engine.gd) passes -af aresample=resampler=soxr to ffmpeg. The gyan.dev essentials build is not built with libsoxr (libsoxr is in gyan.dev's "full" build), so ffmpeg rejects the filter and read_waveform returns an empty overview.
+
+**Fix:** open
+
+**Retest:** not done
