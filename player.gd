@@ -1495,10 +1495,12 @@ func _write_cfg_async(cfg: ConfigFile) -> void:
 	if _cfg_task != -1:
 		WorkerThreadPool.wait_for_task_completion(_cfg_task)
 	var path := _cfg
+	# high priority: the next save WAITS on this one on the main thread, so it must never queue
+	# behind the library-wide background passes (BUG-006, see AudioEngine.run_task)
 	_cfg_task = WorkerThreadPool.add_task(func() -> void:
 		var err := save_cfg_atomic(cfg, path)
 		if err != OK:
-			_on_cfg_write_failed.call_deferred(error_string(err)))
+			_on_cfg_write_failed.call_deferred(error_string(err)), true)
 
 func _on_cfg_write_failed(reason: String) -> void:
 	_log_fault("CONFIG SAVE FAILED", "%s: %s" % [_cfg, reason])
