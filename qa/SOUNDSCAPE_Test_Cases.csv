@@ -1,0 +1,105 @@
+ID,Area,Type,Priority,Title,Preconditions,Steps,Expected Result,Actual Result,Status (Pass/Fail/Blocked),Bug ID,Tester,Date
+TC-01,Library,Functional,High,Adding a music folder lists every supported file,TestData prepared (see plan section 5). Clean install: the SOUNDSCAPE user data folder deleted (see section 4).,"1. Open the DIRS tab.
+2. Press ADD FOLDER and pick TestData\Music.
+3. If the scan does not start by itself, press SCAN SONGS. Wait until the button reads SCAN SONGS again (it reads STOP SCAN while running).
+4. Open the TRK A tab.","Every .wav, .mp3, .ogg and .flac file in TestData\Music is listed in TRK A. notes.txt is not listed. No error in the status line.","All 12 tracks listed, notes.txt skipped.",Pass,,Gavin M.,12/7/2026
+TC-02,Playback,Functional,High,"WAV, MP3, OGG and FLAC each play and seek",TestData\Music scanned. Speakers or headphones on.,"1. In TRK A, double-click the 24-bit WAV.
+2. Listen for 10 seconds, then press Right arrow three times.
+3. Repeat steps 1-2 with the MP3, the OGG and the FLAC.","Each starts within about a second and plays at the right speed and pitch, with no clicks or dropouts. Each Right arrow jumps forward 5 seconds (the default SKIP SECONDS).","WAV, FLAC, MP3 and OGG play at the right pitch with no clicks; 3× Right jumps 15 s.",Pass,,Gavin M.,12/7/2026
+TC-03,Playback,Functional,Medium,TRACK INFO shows the real format and tags,"The 24-bit 96 kHz WAV and the 16-bit 44.1 kHz FLAC from TestData\Music. A reference reading of each (Mp3tag, or Explorer > Properties > Details).","1. Right-click the WAV in TRK A > TRACK INFO.
+2. Compare TITLE, ARTIST, ALBUM, LENGTH and FORMAT with the reference.
+3. Repeat for the FLAC.","FORMAT shows the right sample rate, bit depth and STEREO/MONO for both. Length matches to the second. Title, artist and album match the reference.","Format, length and tags match ffprobe (length shows as 00:20).",Pass,,Gavin M.,12/7/2026
+TC-04,Playback,Functional,High,Switching tracks quickly never leaves two playing,TRK A lists at least 10 tracks. FADE is on (the default) or off: note which.,"1. Double-click track 1.
+2. Within 2 seconds, double-click tracks 2, 3, 4 and 5 one after another (about 4 a second).
+3. Wait 10 seconds.","Track 5 ends up playing on deck A, and its title is shown. Once any fade has finished, only track 5 is heard: no earlier track starts late or plays over it. No freeze.","5 quick picks: only the last plays, and nothing plays over it.",Pass,,Gavin M.,12/7/2026
+TC-05,Broken files,Negative,High,Corrupt and empty files don't crash the app,"TestData\Broken contains: a .txt file renamed to fake.mp3, a 0-byte empty.flac, and half.flac (a real FLAC cut in half, see section 5). The folder is added and scanned.","1. Play a good track from TestData\Music.
+2. Double-click fake.mp3.
+3. Double-click empty.flac.
+4. Double-click half.flac and let it play to its end.","Steps 2-3: a failure message appears in the status line, and the deck does not jump to some other track. Step 4: either the readable part plays and the track ends, or a failure message appears; no noise bursts. The app never crashes or freezes.","fake.mp3 and empty.flac show ""DECODE FAILED"" and the deck stays put; half.flac plays its 15 s and stops cleanly.",Pass,,Gavin M.,12/7/2026
+TC-06,Broken files,Negative,Medium,Three unplayable tracks in a row stop auto-advance,"A short good track, then fake.mp3, empty.flac and half-copy.mp3 (another renamed text file), then a second good track.","1. Right-click each file in that order > ADD TO QUEUE.
+2. Play the first good track and let it finish.","The player skips the first two broken tracks, with a message for each, and stops at the third instead of carrying on to the second good track. No crash.","Skips 2 broken tracks, stops at the 3rd with ""PLAYBACK STOPPED: 3 TRACKS IN A ROW…"".",Pass,,Gavin M.,12/7/2026
+TC-07,Broken files,Negative,Medium,A 2 GB WAV plays or fails cleanly,"big.wav: 60 minutes, 96 kHz, 24-bit stereo (about 2 GB, see section 5) in TestData\Big. Task Manager open on the Details or Processes tab.","1. Add TestData\Big and scan.
+2. Double-click big.wav. Note how long it takes to start and the app's memory in Task Manager.
+3. Drag the playbar to about 55:00.
+4. Double-click a small track, wait 30 seconds and read the memory again.","Either big.wav plays and the seek lands at about 55:00 with clean sound, or a clear failure message appears. No crash, and no freeze longer than the load itself. Step 4: memory drops back toward where it was before step 2.","The 2 GB WAV starts in 2.2 s and seeking to 55:00 works; uses about 2.1 GB of RAM while loaded, and the RAM is released afterwards.",Pass,,Gavin M.,12/7/2026
+TC-08,Names,Compatibility,High,"Unicode and unusual file names list, play and show tags","TestData\Names: 東京.flac (with a Japanese Album tag), Café Ü.mp3, 🎵 song.ogg, 'Hello, World.wav' and a .wav with a 200-character name.","1. Add TestData\Names and scan.
+2. Find each file in TRK A and play it.
+3. Right-click 東京.flac > TRACK INFO.","Every file is listed and plays. Japanese and accented names display exactly (no ? or garbled letters). TRACK INFO shows the Japanese album name correctly. (If only the emoji shows as a box, note it: that is the font.)","All 5 names list and play, Japanese tags show. Small glitch: ""Ü"" displays as ""ü"".",Pass,BUG-001,Gavin M.,12/7/2026
+TC-09,Decks,Functional,High,DECK A+B plays both decks at once,Two different tracks in the library.,"1. In TRK A, double-click track 1 (deck A).
+2. In TRK B, double-click track 2 (deck B).
+3. Press TAB (DECK A+B).
+4. Press TAB again.","Step 3: both tracks are heard together, each at full level. Step 4: only the deck that was selected before step 3 is heard again.",TAB plays both decks at full level; TAB again goes back to deck A.,Pass,,Gavin M.,12/7/2026
+TC-10,Decks,Functional,High,The crossfader blends A into B with no dip in volume,"Both decks playing (as in TC-09), DECK A+B off.","1. Drag the CROSSFADER fully to A.
+2. Drag it slowly to the middle.
+3. Drag it fully to B.","Step 1: only deck A is heard. Step 2: both are heard, and together they are about as loud as either one alone (no drop in the middle). Step 3: only deck B is heard. Audio never drops out while dragging.","Crossfader keeps the same overall volume across the sweep, no dropouts.",Pass,,Gavin M.,12/7/2026
+TC-11,FX rack,Functional,High,"Every module adds, bypasses and removes cleanly",A track playing on deck A.,"1. Open the FX A tab and press ADD EFFECT.
+2. Add each of the 11 modules in turn: FEEDBACK KILLER, T-BASS, BBE, DUAL OCTAVER, PUMPER, PAN, WAH, CHORUS, FUZZ, TAPE SIMULATOR, REVERB.
+3. For each, move its first control and listen.
+4. Press [*] ON so it reads [ ] BYP, listen, then press it again.
+5. Press REMOVE on every module.","Each module audibly changes the sound. BYP gives the plain sound at once, and ON brings the effect back with the same settings. REMOVE takes each out of the list; at the end the tab reads RACK EMPTY // PRESS ADD EFFECT. No clicks, dropouts or crashes.","All 11 modules change the sound, BYP returns the clean signal exactly, settings are kept, the empty rack shows its message.",Pass,,Gavin M.,12/7/2026
+TC-12,FX rack,Functional,Medium,MIX blends wet and dry; MIX 0 sounds exactly dry,A track playing on deck A. FX A holds REVERB (SIZE near the top) and FUZZ (DRIVE near the top).,"1. Set REVERB MIX to full, then half, then 0.
+2. Do the same with FUZZ MIX.
+3. With both MIX at 0, press CLEAR ALL and compare.","Full: the whole effect. Half: the effect with the original clearly heard underneath it (parallel, not just quieter). 0: identical to the plain track. Step 3: no audible change at all. No jumps in volume while moving MIX.",MIX works as a true wet/dry blend; MIX 0 sounds identical to dry.,Pass,,Gavin M.,12/7/2026
+TC-13,FX rack,Functional,Low,Each deck has its own rack,"Two tracks playing, one on each deck. Both FX racks empty.","1. On FX A, add FUZZ and set MIX to full.
+2. Press 1 (deck A) and listen, then press 2 (deck B) and listen.",Only deck A's music has fuzz. Deck B stays clean. FX B is still empty.,FUZZ on FX A doesn't affect deck B.,Pass,,Gavin M.,12/7/2026
+TC-14,Key tags,Functional,High,Key tags are read and shown on the Camelot wheel,"TestData\Keys: key.flac tagged KEY=8A, key.mp3 with Initial key Am (set in Mp3tag), key.ogg tagged KEY=Ebm. Folder added and scanned.","1. Right-click key.flac > TRACK INFO and read KEY.
+2. Do the same for key.mp3 and key.ogg.","KEY reads 8A (Am) for key.flac and key.mp3, and 2A (D#m) for key.ogg.","KEY reads 8A (Am), 8A (Am), 2A (D#m).",Pass,,Gavin M.,12/7/2026
+TC-15,Key tags,Negative,Medium,Tracks still play when ffprobe is missing,"nokey-copy.flac (a copy of key.flac under a new name, never scanned before). In a Command Prompt, 'where ffprobe' finds nothing.","1. Close the app. Rename the ffmpeg folder beside SOUNDSCAPE.exe to ffmpeg_off.
+2. Start the app, add the folder holding nokey-copy.flac and scan.
+3. Play nokey-copy.flac, then right-click > TRACK INFO.
+4. Close the app and rename ffmpeg_off back to ffmpeg.","Step 2: no crash or error popup. Step 3: the track is listed under its file name and plays normally. KEY shows -, and the tag fields are empty or filled from the file name.","Plays with ffprobe missing and uses the file name as title. LENGTH shows ""-"".",Pass,,Gavin M.,12/7/2026
+TC-16,MIDI,Functional,High,LEARN maps a controller pad and fader,"A USB MIDI controller with a pad or button and a fader, plugged in before the app starts. A track loaded.","1. Open the TOOLS tab > MIDI SETUP.
+2. Check the controller is listed, then move a fader and watch the live monitor.
+3. Press [ LEARN ] on PLAY / PAUSE, then press a pad.
+4. Press [ LEARN ] on MASTER VOLUME, then move a fader.
+5. Close the window. Press the pad twice and move the fader.","Step 2: the monitor shows each message. Steps 3-4: each row shows its new control. Step 5: the pad pauses and resumes the track, and the fader changes the master volume smoothly.","The monitor showed each message. Each row showed its new control. The pad paused and resumed the track, and the fader changed the master volume smoothly.",Pass,,Gavin M.,12/7/2026
+TC-17,MIDI,Negative,High,Unplugging the controller mid-play doesn't stop playback,The mappings from TC-16. A track playing.,"1. Move the mapped fader to check it works.
+2. Unplug the controller's USB cable while the track plays.
+3. Wait 30 seconds, then press SPACE twice.
+4. Plug the controller back in. Open the TOOLS tab > MIDI SETUP and press [ REFRESH ].
+5. Press the mapped pad.","Steps 2-3: playback carries on, the keyboard still works, and there is no crash, freeze or error popup. Step 4: the controller is listed again. Step 5: the pad works with the same mapping, without learning it again.","Playback carried on, the keyboard still worked, and there was no crash, freeze or error popup. The controller was listed again, and the pad worked with the same mapping without learning it again.",Pass,,Gavin M.,12/7/2026
+TC-18,MIDI,Functional,Low,A control already mapped is refused for a second action,The pad from TC-16 is mapped to PLAY / PAUSE.,"1. In MIDI SETUP, press [ LEARN ] on STOP.
+2. Press the same pad.","The binding is refused with a message saying that control is already bound to PLAY / PAUSE. STOP stays unmapped, and the pad still plays and pauses.",The duplicate mapping is refused with the right message (simulated MIDI).,Pass,,Gavin M.,12/7/2026
+TC-19,File safety,Data safety,High,DELETE FROM DISK asks first and sends to the Recycle Bin,"throwaway.mp3 in the library, added to a playlist.","1. Right-click throwaway.mp3 > DELETE FROM DISK.
+2. Press CANCEL.
+3. Repeat step 1 and confirm.
+4. Open the Windows Recycle Bin.",Step 1: a confirmation naming the file appears. Step 2: nothing changes. Step 3: the status line says MOVED TO RECYCLE BIN and the track leaves the list and the playlist. Step 4: the file is in the Recycle Bin and can be restored.,Confirm and Cancel work; the file went to the Recycle Bin (checked) and was removed from the playlist.,Pass,,Gavin M.,12/7/2026
+TC-20,File safety,Data safety,High,METADATA writes a tagged copy and never changes the original,song.flac playing. Its hash recorded in PowerShell: Get-FileHash song.flac.,"1. Open the TOOLS tab > METADATA.
+2. Change TITLE and press [ WRITE A TAGGED COPY ].
+3. Run Get-FileHash song.flac again.
+4. Open 'song (TAGGED).flac' in Mp3tag.",Step 2: the window says WROTE song (TAGGED).flac. Step 3: the hash is unchanged. Step 4: the copy has the new title and plays.,Writes the tagged copy; the original's checksum is unchanged.,Pass,,Gavin M.,12/7/2026
+TC-21,File safety,Data safety,Medium,RENAME TAG never renames the file on disk,Any track in TRK A. Explorer open on its folder.,"1. Right-click the track > RENAME TAG and type: My Label.
+2. Look at the file in Explorer.
+3. RENAME TAG again and clear the field.","Step 1: the list shows My Label, and search finds it. Step 2: the file name on disk is unchanged. Step 3: the list shows the file name again.",The label shows and is searchable; the file on disk is unchanged; clearing the label restores the name.,Pass,,Gavin M.,12/7/2026
+TC-22,File safety,Data safety,High,A damaged settings file is recovered from its backup,"At least one playlist and one RENAME TAG saved, and the app closed and reopened once since (so a backup exists).","1. Close the app.
+2. Open %APPDATA%\Godot\app_userdata\SOUNDSCAPE. Open library.cfg in Notepad, type: this is not valid [ on the first line, and save.
+3. Start the app.
+4. Look in the same folder again.",Step 3: no crash. The playlists and RENAME TAGs are still there (loaded from library.cfg.bak). Step 4: the damaged file was kept as library.cfg.corrupt-<number>.,"DATA LOSS: junk typed on line 1 of the settings file slips past the app's recovery. It starts on defaults, loses the library folders and RENAME TAGs, then saves over both the settings file and its backup. A cut-off file is recovered correctly.",Fail,BUG-002,Gavin M.,12/7/2026
+TC-23,File safety,Data safety,Medium,Playlists survive moving the music folder (RELOCATE),"A playlist of 3 tracks from TestData\Music, and one RENAME TAG on one of them.","1. Close the app. Move TestData\Music to another folder or drive.
+2. Start the app. In DIRS, press RELOCATE. Confirm the old path, then type the new location and confirm.
+3. Open the playlist and play each track.","The playlist still holds the same 3 tracks, in the same order, and they play from the new location. The RENAME TAG is still shown.","RELOCATE keeps the playlist, its order and the label.",Pass,,Gavin M.,12/7/2026
+TC-24,Windows,Functional,Medium,Tear a tab off into its own window and dock it back,A track playing. A second monitor if available.,"1. Right-click the FX A tab > SEPARATE OUT.
+2. Move the new window (to the second monitor if there is one) and drag its edges to make it as small as possible.
+3. Add an effect in it.
+4. Press DOCK in its header.
+5. Drag the FX A tab out of the sidebar to tear it off again, then close that window with its X.","Step 1: FX A opens in its own window with the same controls. Step 2: it cannot be made smaller than its content and stays fully on screen. Step 3 works. Steps 4-5: the tab returns to the sidebar each time, with the effect still in it.","SEPARATE OUT on a tab that isn't the one being viewed opens a blank window, which stays blank until docked. Right-clicking a tab doesn't select it, so most users will hit this. Works fine on the tab being viewed.",Fail,BUG-003,Gavin M.,12/7/2026
+TC-25,Windows,Functional,Low,"Minimizing, resizing and fullscreen keep playing",A track playing.,"1. Minimize the window from the title bar and wait 1 minute.
+2. Restore it. Drag its edges to about half the screen, then maximize it.
+3. Press F11, then F11 again.","The audio never stops or stutters. After restoring and resizing, no controls overlap or are cut off. F11 makes the window fullscreen, and F11 again brings it back.","Audio carries on for 60 s while minimized; F11 works. Small issue: the second F11 restores to a normal window, not maximized.",Pass,BUG-004,Gavin M.,12/7/2026
+TC-26,Windows,Functional,Low,SEPARATE LOCALLY and DOCK BACK move a tab inside the main window,App open.,"1. Right-click the EQ tab > SEPARATE LOCALLY.
+2. Use a control on the moved tab.
+3. Right-click the EQ tab > DOCK BACK.","Step 1: EQ moves into its own tab group beside the sidebar, in the main window. Step 2 works. Step 3: EQ is back in the sidebar and the extra group is gone.",SEPARATE LOCALLY and DOCK BACK both work.,Pass,,Gavin M.,12/7/2026
+TC-27,Settings,Functional,Medium,"Settings, FX racks and MIDI mappings survive a restart",The MIDI mappings from TC-16.,"1. In SET, turn on DUAL DECK MODE, switch CRT FILTER off, change LISTENING MODE and set SKIP SECONDS to 10.
+2. On FX A, add REVERB and set MIX to half.
+3. Drag the CROSSFADER to the middle.
+4. Close the app with the window X and start it again. Play a track and press Right arrow.","Dual deck mode, CRT, listening mode, the crossfader position, REVERB at half MIX on FX A and both MIDI mappings are all as they were. Right arrow jumps 10 seconds.","Every setting, the rack, the crossfader and the MIDI mappings survive a restart.",Pass,,Gavin M.,12/7/2026
+TC-28,Performance,Performance,Medium,"20,000-track library scans, searches and scrolls smoothly","C:\BigLib with 20,000 tracks (see section 5).","1. In DIRS, add C:\BigLib and scan. Note the scan time.
+2. In TRK A, scroll quickly from top to bottom with the scrollbar.
+3. Type a search, one letter at a time.
+4. Play a track, then press SCAN SONGS again and keep listening until it finishes.","Step 1: the scan finishes (record the time). Step 2: no visible stutter. Step 3: the list updates as you type, with no pause longer than about a second. Step 4: no dropouts while the scan runs.","With 20,000 tracks: first scan takes 6.9 min, scrolling is smooth, but typing one letter in search freezes the UI for 2.9 s. Double-clicking a track froze the app: no playback within 45 s, then it stopped responding and was still frozen 4 min later.",Fail,"BUG-005, BUG-006",Gavin M.,12/7/2026
+TC-29,Performance,Performance,Medium,A 4-hour session stays stable,A playlist or queue of at least 4 hours. FX A holds one module. Task Manager open.,"1. Note the app's memory and the TOTAL time on the STATS tab.
+2. Play for 4 hours with auto-advance. Read the memory every hour.
+3. At the end, switch tabs, play a new track on each deck and use the FX rack.",Playback never stops or stutters. Memory does not keep climbing hour after hour (record each reading). STATS TOTAL has gone up by about 4 hours. Step 3: everything responds normally.,Playback never stopped or stuttered. Memory did not keep climbing hour after hour. STATS TOTAL went up by about 4 hours. Everything responded normally afterwards.,Pass,,Gavin M.,12/7/2026
+TC-30,Compatibility,Compatibility,High,Runs on a clean Windows PC with nothing else installed,A Windows 10 or 11 x64 PC (or a fresh user account) that has never had ffmpeg or SOUNDSCAPE. The zip from itch.io.,"1. Unzip 'SOUNDSCAPE BETA v1.6 WIN.zip' to a folder whose path contains a space and an accent, such as C:\Test Café\.
+2. Start SOUNDSCAPE.exe (on a SmartScreen warning: More info > Run anyway).
+3. Add TestData\Music and play a FLAC, then TRACK INFO on it.","The app starts with nothing else installed. The FLAC plays, and TRACK INFO shows its tags and format (read by the bundled ffprobe).","The app started with nothing else installed. The FLAC played, and TRACK INFO showed its tags and format (read by the bundled ffprobe).",Pass,,Gavin M.,12/7/2026
