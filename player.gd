@@ -1535,6 +1535,10 @@ static func save_cfg_atomic(cfg: ConfigFile, path: String) -> Error:
 ## preset -- one hand-edit typo away. Returns the kept file's name, or "".
 static func load_cfg_safe(cfg: ConfigFile, path: String) -> String:
 	var err := cfg.load(path)
+	# ConfigFile.load returns OK for junk above the first header: it files the junk (and the
+	# header after it) under a nameless "" section. This app never writes one, so it means damage.
+	if err == OK and cfg.has_section(""):
+		err = ERR_PARSE_ERROR
 	if err == OK:
 		return ""
 	cfg.clear()   # a failed parse can leave behind the sections it got through first

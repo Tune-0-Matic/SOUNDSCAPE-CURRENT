@@ -45,6 +45,25 @@ func _initialize() -> void:
 	ok = ok and recovered
 	print("unparseable file kept intact as %s, .bak loaded instead: %s" % [kept, recovered])
 
+	# BUG-002 / TC-22: junk typed on line 1. ConfigFile.load returns OK for this (it files the
+	# junk, and the [library] header after it, under a nameless "" section), so it must still
+	# be caught as damaged, kept, and the .bak loaded.
+	_clean(live)
+	player.save_cfg_atomic(first, live)
+	player.save_cfg_atomic(second, live)   # live sort=2, .bak sort=1
+	var good := FileAccess.get_file_as_string(live)
+	f = FileAccess.open(live, FileAccess.WRITE)
+	f.store_string("this is not valid [\n" + good)
+	f.close()
+	var junk := ConfigFile.new()
+	var junk_kept: String = player.load_cfg_safe(junk, live)
+	var junk_ok: bool = not junk_kept.is_empty() \
+		and FileAccess.get_file_as_string(live.get_base_dir().path_join(junk_kept)).begins_with("this is not valid [") \
+		and junk.get_value("library", "sort", -1) == 1 and not junk.has_section("")
+	ok = ok and junk_ok
+	print("junk on line 1 kept as '%s', .bak loaded (sort %s, sections %s): %s" % [
+		junk_kept, junk.get_value("library", "sort", -1), junk.get_sections(), junk_ok])
+
 	_clean(live)
 	var empty := ConfigFile.new()
 	var nothing: bool = player.load_cfg_safe(empty, live).is_empty() and empty.get_sections().is_empty()
