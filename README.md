@@ -51,7 +51,7 @@ godot --headless --path . --script res://test_<name>.gd
 |---|---|---|
 | 0 | `RESULT PASS` | every check passed |
 | 1 | `RESULT FAIL` | at least one check failed; the lines above say which |
-| 2 | `RESULT SKIPPED` | `libsoundscape_dsp` isn't built for this platform, so the native test can't run; `test_wav_native.gd` also exits 2 when steps 1-7 pass but the ffmpeg it finds has no soxr for step 8 (BUG-007) |
+| 2 | `RESULT SKIPPED` | `libsoundscape_dsp` isn't built for this platform, so the native test can't run |
 
 ## Releasing
 
