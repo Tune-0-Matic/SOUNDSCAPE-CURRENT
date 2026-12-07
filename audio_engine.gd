@@ -838,7 +838,7 @@ static func ffmpeg_render(path: String, ext: String, args: Array, dir: String, p
 ## so the bar shows where the quiet intro ends and the drop lands instead of being a bare
 ## progress rail with markers floating on it.
 ##
-## Built by ffmpeg on a worker, in STEREO at WAVE_RATE through soxr, and folded to a min/max pair
+## Built by ffmpeg on a worker, in STEREO at WAVE_RATE, and folded to a min/max pair
 ## per channel per bucket. It was mono at 8 kHz into 512 buckets, which is all a scrub bar a few
 ## hundred pixels wide can show; the rate and the channels are what a beat grid needs, because at
 ## 8 kHz every transient has been through a 4 kHz brick wall before anything measures it, and a
@@ -889,10 +889,11 @@ static func read_waveform(path: String, dir := WAVE_DIR) -> PackedFloat32Array:
 	var cached := wave_cache_path(path, dir)
 	if FileAccess.file_exists(cached):
 		return FileAccess.get_file_as_bytes(cached).to_float32_array()
-	# soxr rather than swr: this is the one place a resample decides what a peak LOOKS like, and
-	# it costs nothing here -- the decode is the expensive half and it happens either way.
+	# ffmpeg's default resampler, not soxr: the overview is display-only (2048 min/max pairs drawn
+	# faintly under the cue markers), and the gyan.dev essentials build the release bundles has no
+	# libsoxr, which made this fail and the overview never appear (BUG-007).
 	var raw := ffmpeg_render(path, "f32", ["-map", "0:a:0", "-ac", str(WAVE_CHANNELS),
-		"-af", "aresample=resampler=soxr", "-ar", str(WAVE_RATE),
+		"-ar", str(WAVE_RATE),
 		"-f", "f32le", "-c:a", "pcm_f32le"], dir, "rawwave_")
 	if raw.is_empty():
 		return PackedFloat32Array()
