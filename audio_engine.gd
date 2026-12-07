@@ -562,7 +562,7 @@ func load_on(d: int, path: String) -> void:
 			return
 		var s := decode(path)
 		var m := metadata(path)
-		_deliver.bind(d, token, path, s, m).call_deferred())
+		_deliver.bind(d, token, path, s, m).call_deferred(), true)   # a track the user picked
 
 func _deliver(d: int, token: int, path: String, s: AudioStream, m: Dictionary = {}) -> void:
 	if _shutdown or token != _tokens[d]:
@@ -1446,11 +1446,14 @@ var _shutdown := false
 ## Starts `fn` on the pool and keeps its id for shutdown(). Finished ids are reaped on the
 ## way in: the pool keeps a task's record until something waits on it, so an id nobody
 ## ever joins is a small leak on every track change.
-func run_task(fn: Callable) -> void:
+## `high` is for work someone is waiting on. Godot runs low-priority tasks on only a share of
+## the pool (2 of 8 threads at the default 0.3 ratio), and the library-wide background passes
+## hold those for minutes, so a low-priority decode queued behind them never started (BUG-006).
+func run_task(fn: Callable, high := false) -> void:
 	if _shutdown:
 		return
 	reap_tasks(_tasks)
-	_tasks.append(WorkerThreadPool.add_task(fn))
+	_tasks.append(WorkerThreadPool.add_task(fn, high))
 
 func is_shut_down() -> bool:
 	return _shutdown
