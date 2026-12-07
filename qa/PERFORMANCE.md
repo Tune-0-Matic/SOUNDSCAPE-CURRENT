@@ -12,7 +12,7 @@ All numbers come from **one older machine**, listed below. No other hardware was
 | Disk | Seagate ST500VT000-1DK142, 500 GB, the system drive (C:). Windows reports it only as "fixed hard disk media"; **spinning drive: to be confirmed by Gavin** |
 | OS | Microsoft Windows 10 IoT Enterprise LTSC, 10.0.19044 |
 | Godot | 4.7.2.stable.official.ed1daf0bf (`Godot_v4.7.2-stable_win64_console.exe`) |
-| Code | commit `8e7df6c` |
+| Code | commit `8e7df6c`, except where a section names another |
 
 All measurements were taken on 7 Dec 2026, one run at a time.
 
@@ -31,7 +31,7 @@ Values are **min / median / max** over the runs in each session. A single value 
 | A | 5 of each test | a SOUNDSCAPE instance launched from the Godot editor was open throughout |
 | B | 5 of `test_callback_budget` and 5 of `test_beat_sync` | none: the process list showed no other Godot, SOUNDSCAPE, ffmpeg or ffprobe process |
 
-A figure of **0.69 ms / 13%** for the callback test, from a single earlier run that overlapped with another test, was **withdrawn** for that reason. Session B's clean runs went as high as 13.27%, though, so the overlap doesn't fully explain the spread.
+An earlier single run of the callback test gave **0.69 ms / 13%**. It was first withdrawn because it overlapped with another test, but it falls **within the spread later observed** (session B reached 0.7076 ms / 13.27% with nothing else running), so it was not an error.
 
 ## Native decode + resample, main thread (`test_callback_budget.gd`)
 
@@ -44,7 +44,7 @@ Times only the extension's own decode and resample path, on the main thread, ren
 | Both decks, ms per block | 0.4441 / 0.4458 / 0.4624 | 0.4781 / 0.5544 / 0.7076 |
 | Both decks, share of the 5.33 ms block | 8.33% / 8.36% / 8.67% | 8.96% / 10.39% / 13.27% |
 
-Pass line: under 25%. 10/10 PASS.
+**Across all 10 runs: 0.4441 to 0.7076 ms per block, 8.33% to 13.27% of the block.** Pass line: under 25%. 10/10 PASS.
 
 ## Beat sync (`test_beat_sync.gd`)
 
@@ -58,7 +58,7 @@ Two 120 BPM click tracks, deck B started 150 ms out of phase.
 | Grid gap after sync, ms (absolute) | 0.7 / 3.6 / 7.0 | 0.2 / 6.8 / 8.0 |
 | Median nudge applied to deck B, ms | -157.0 / -153.6 / -147.2 | -157.3 / -150.8 / -142.0 |
 
-Pass line: under 15 ms plus one frame (about 32 ms in these runs). 10/10 PASS.
+**Across all 10 runs: grid gap after sync 0.2 to 8.0 ms (absolute).** Pass line: under 15 ms plus one frame (about 32 ms in these runs). 10/10 PASS.
 
 ## FLAC decode and resampler (`test_flac_native.gd`), session A
 
@@ -82,7 +82,7 @@ Pass line: under 15 ms plus one frame (about 32 ms in these runs). 10/10 PASS.
 
 The same in all 5 runs. Each WAV matched ffmpeg's decode with 0 mismatches.
 
-Steps 1 to 7 passed in all 5 runs. Step 8 (the playbar waveform overview) failed in all 5, because the ffmpeg used has no soxr resampler ([BUG-007](SOUNDSCAPE_Bugs.md)). The test now reports step 8 as SKIPPED (exit 2) in that case.
+Steps 1 to 7 passed in all 5 runs. Step 8 (the playbar waveform overview) failed in all 5, because the ffmpeg used has no soxr resampler ([BUG-007](SOUNDSCAPE_Bugs.md)). With the fix in commit `7221752` (the overview now uses ffmpeg's default resampler), step 8 passes with the same ffmpeg: 2048 buckets, left -0.50..0.50, right -0.30..0.30. The fix has not yet been confirmed in a release build.
 
 ### Not measured
 
@@ -148,3 +148,15 @@ The harness, `BigLib` and the scratch copy of the project are in a temporary fol
 ## Search and double-click with 20,000 tracks
 
 From TC-28 in [SOUNDSCAPE_Test_Cases.csv](SOUNDSCAPE_Test_Cases.csv): typing one letter in search froze the UI for 2.9 s ([BUG-005](SOUNDSCAPE_Bugs.md)). Double-clicking a track gave no playback within 45 s, then the app stopped responding and was still frozen 4 min later ([BUG-006](SOUNDSCAPE_Bugs.md)).
+
+## Finding: playback during a rescan, 20,000 tracks
+
+| Run | Code | Track started | Rescan time | Playback moved | Longest silence |
+|---|---|---|---|---|---|
+| Re-run 1 of the first-scan table (TC-28 harness) | `8e7df6c` | not checked by the harness | 4.2 s | 0.0 s | 4,149 ms |
+| Check 1, with a start check | `8e7df6c` | **no** | 4.4 s | 0.0 s | 4,299 ms |
+| Check 2, with a start check | `7221752` (includes the BUG-006 fix, `35a4fec`) | yes | 4.4 s | 4.4 s | 0 ms |
+| Check 3, with a start check | `7221752` | yes | 4.5 s | 4.5 s | 0 ms |
+
+- **How it was measured:** each run scans the 20,000 tracks, starts a 120 s test tone, then rescans the library. Silence is the longest run of zero samples captured on the master bus, read every second from a 4 s buffer. Output was muted at the bus.
+- **The 4,149 ms of silence was not a rescan dropout.** On `8e7df6c` the tone never started, because of [BUG-006](SOUNDSCAPE_Bugs.md): after the scan, the picked track's decode queued behind the library-wide background jobs. With the BUG-006 fix, playback continued through the whole rescan with no silence. No separate rescan bug was found.
