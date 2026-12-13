@@ -55,7 +55,7 @@ Preconditions: At least one playlist and one RENAME TAG saved, and the app close
 
 **Root Cause:** unknown. Repo note: recovery only runs when the settings file fails to load (player.gd, load_cfg_safe: renames it .corrupt-<time> and loads the .bak); the repo does not show why this file did not trigger it.
 
-**Fix:** open (no commit in the repo after the 12/7/2026 test date; latest is b0450df, 2026-12-06)
+**Fix:** merged in PR #1 (commit 5ccefcf), awaiting hand retest
 
 **Retest:** not documented
 
@@ -174,7 +174,7 @@ Trigger (from the Actual Result): double-clicking a track in the 20,000-track li
 
 **Root Cause:** unknown
 
-**Fix:** open (no commit in the repo after the 12/7/2026 test date; latest is b0450df, 2026-12-06)
+**Fix:** merged in PR #1 (commit 0497249), awaiting hand retest
 
 **Retest:** not documented
 
@@ -201,6 +201,6 @@ Trigger (from the Actual Result): double-clicking a track in the 20,000-track li
 
 **Root Cause:** AudioEngine.read_waveform (audio_engine.gd) passes -af aresample=resampler=soxr to ffmpeg. The gyan.dev essentials build is not built with libsoxr (libsoxr is in gyan.dev's "full" build), so ffmpeg rejects the filter and read_waveform returns an empty overview.
 
-**Fix:** open
+**Fix:** merged in PR #1 (commit eeb564b), awaiting hand retest
 
 **Retest:** not done
